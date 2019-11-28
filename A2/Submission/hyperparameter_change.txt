@@ -1,0 +1,18 @@
+total_loss = content_loss * content_weight + style_loss * style_weight
+Hyperparameter Values = content weight = 0.01 and style weight = 2 
+style loss = 37341892.0
+content loss = 38400
+total loss = 74684168.0
+artwork = toy_story_4_the_times_guernica_sw_2.png
+
+Hyperparameter Values = content weight = 0.01 and style weight = 2 
+style loss = 38739056
+content loss = 984
+total loss = 1163156.0
+artwork = toy_story_4_the_times_guernica_sw_0.03.png
+
+It can be noticed that image with lower weight to style has more sharpness
+as it tries to preserve the content
+
+setting lr to 0.002 makes no noticeable change to input, ie nothing happens
+while changing it to 200 creates a very noisy image which loses all content
