@@ -1,0 +1,218 @@
+import os
+os.environ['TF_CPP_MIN_LOG_LEVEL']='2'
+import time
+
+import numpy as np
+import tensorflow as tf
+from math import ceil
+
+import utils
+
+class TranslateLinearTransform(object):
+    def __init__(self):
+        self.lr = 1e-3
+        self.gstep = tf.get_variable('gstep', dtype=tf.int32, initializer=tf.constant(0))
+        self.en = utils.load_vectors('en.vec')
+        self.es = utils.load_vectors('es.vec')
+        self.batch_size = 16
+        self.batch_size_test = 1
+        self.skip_step = 500
+        self.size = 2124
+        self.size_test = 218
+
+    def get_data(self):
+        with tf.name_scope('data'):
+            train_data = utils.get_data('word_transform/train.vocab', self.batch_size, self.en, self.es)
+            test_data = utils.get_data('word_transform/eval.vocab', self.batch_size_test, self.en, self.es)
+
+            iterator = tf.data.Iterator.from_structure(train_data.output_types,
+                                                    train_data.output_shapes)
+            self.input, self.output = iterator.get_next()
+
+            self.train_init = iterator.make_initializer(train_data)
+            self.test_init = iterator.make_initializer(test_data)
+
+    def inference(self):
+        with tf.name_scope('inference'):
+            W = tf.get_variable('transformation_matrix', dtype=tf.float32, shape=(300,300), initializer=tf.truncated_normal_initializer())
+            self.trans = tf.matmul(W, tf.transpose(self.input))
+
+    def loss(self):
+        with tf.name_scope('loss'):
+            self.loss = tf.reduce_mean(tf.reduce_sum(tf.math.square(self.trans - tf.transpose(self.output)), 1))
+
+
+    def optimize(self):
+        self.opt = tf.train.AdamOptimizer(self.lr).minimize(self.loss,
+                                                    global_step=self.gstep)
+
+    def summary(self):
+        with tf.name_scope('summaries'):
+            tf.summary.scalar('loss', self.loss)
+            #tf.summary.scalar('top1_accuracy', self.top1)
+            #tf.summary.scalar('top5_accuracy', self.top5)
+            self.summary_op = tf.summary.merge_all()
+
+    def evaluate(self):
+        # create a buffer for top 5 translations, which have the most cosine similarity with raw translated vector
+        self.buffer = tf.get_variable('buffer', shape=(5,300), dtype=tf.float32, initializer=tf.zeros_initializer())
+        # to hold the similarity between words and translated vector
+        #self.vals = tf.Variable((float('inf'),float('inf'), float('inf'), float('inf'), float('inf')), dtype=tf.float32)
+        self.vals = tf.Variable((0.,0.,0.,0.,0.), dtype=tf.float32)
+        self.top1 = tf.get_variable('top1', initializer=tf.constant(0))
+        self.top5 = tf.get_variable('top5', initializer=tf.constant(0))
+
+        # placeholder for current english word being checked as a possible translation
+        self.vector = tf.placeholder(dtype=tf.float32, shape=(300,))
+
+        #diff = tf.reduce_sum(tf.abs(self.trans - self.vector))
+        # normalizing both the translation and possible translation vector to compute cosine similarity
+        trans_normalized = tf.nn.l2_normalize(tf.transpose(self.trans))
+        # DEBUG
+        self.trans_normalized = trans_normalized
+
+        vector_normalized = tf.nn.l2_normalize(self.vector)
+        # DEBUG
+        self.vector_normalized = vector_normalized
+
+        self.test2 = tf.multiply(trans_normalized, vector_normalized)
+        sim = tf.reduce_sum(tf.multiply(trans_normalized, vector_normalized))
+        #sim = tf.multiply(trans_normalized, vector_normalized)
+        self.test_sim = sim
+
+        # get the least value of the current cosine similarities
+        # max_val = tf.reduce_max(self.vals)
+        min_val = tf.reduce_min(self.vals)
+        # get the index of the min value
+        # max_val_ind = tf.where(tf.equal(self.vals, max_val))
+        min_val_ind = tf.where(tf.equal(self.vals, min_val))
+
+        # as above operation can give multiple indices where self.vals equals min_val, just take first value
+        ind = min_val_ind[0]
+
+        def f1():
+            # if current vector is more similar to translated vector
+            # change values in buffer
+            return self.vector, sim
+        def f2():
+            # else return the same values
+            return self.buffer[ind[0]], self.vals[ind[0]]
+
+        # save the returned values to use in assign op later
+        # if more similar, replace current vector with least similar in buffer
+        b_t, v_t = tf.cond(sim > min_val, f1, f2)
+
+        # assign ops to modify buffer and vals
+        self.buffer_assign = self.buffer[ind[0]].assign(b_t)
+        self.vals_assign = self.vals[ind[0]].assign(v_t)
+
+        # find the most similar vector in buffer by considering
+        # their cosine similarity
+        max_val = tf.reduce_max(self.vals)
+        # find indices of all vectors with max similarity
+        max_val_ind = tf.where(tf.equal(self.vals, max_val))
+        # save the first correct index
+        ind_max = max_val_ind[0]
+
+        top1_t = tf.cond(tf.equal(tf.math.count_nonzero(tf.equal(self.buffer[ind_max[0]], tf.transpose(self.output))), 300), lambda: tf.constant(1), lambda: tf.constant(0))
+        self.top1_upd = self.top1.assign_add(top1_t)
+
+        def f1(): return tf.constant(1)
+        def f2(): return tf.constant(0)
+        top5_t=tf.case({tf.equal(tf.math.count_nonzero(tf.equal(self.buffer[0],tf.transpose(self.output))),300):f1,tf.equal(tf.math.count_nonzero(tf.equal(self.buffer[1],tf.transpose(self.output))),300):f1,tf.equal(tf.math.count_nonzero(tf.equal(self.buffer[2],tf.transpose(self.output))),300):f1,tf.equal(tf.math.count_nonzero(tf.equal(self.buffer[3],tf.transpose(self.output))),300):f1,tf.equal(tf.math.count_nonzero(tf.equal(self.buffer[4],tf.transpose(self.output))),300):f1},default=f2,exclusive=True)
+        self.top5_upd = self.top5.assign_add(top5_t)
+
+        self.buffer_reset = tf.assign(self.buffer, tf.zeros_like(self.buffer, dtype=tf.float32))
+        self.vals_reset = tf.assign(self.vals, (0., 0., 0., 0., 0.))
+        self.top1_reset = tf.assign(self.top1, tf.constant(0))
+        self.top5_reset = tf.assign(self.top1, tf.constant(0))
+
+
+    def eval_once(self, sess):
+        sess.run(self.test_init)
+        sess.run([self.top1_reset,self.top5_reset])
+        try:
+            while True:
+                sess.run([self.buffer_reset, self.vals_reset])
+                for k in self.en.values():
+                    #print(k)
+                    sess.run(tf.global_variables_initializer())
+                    sess.run([self.buffer_assign, self.vals_assign], feed_dict={self.vector:k})
+                    sess.run([self.top1_upd, self.top5_upd])
+                    #s = sess.run(self.test_sim, feed_dict={self.vector:k})
+                    t, v = sess.run([self.trans_normalized, self.vector_normalized], feed_dict={self.vector:k})
+                    # t is a col vector [[][][][][]*300]
+                    print("#debug t: ", t)
+                    # v is a simple row vector [300 elems]
+                    print("#debug v: ", v)
+                    #print(sess.run(self.vals))
+                    #sess.run()
+        except tf.errors.OutOfRangeError:
+            pass
+
+        print('Accuracy ', self.top1.eval())
+        print('Accuracy ', self.top5.eval())
+
+    def build(self):
+        self.get_data()
+        self.inference()
+        self.loss()
+        self.optimize()
+        self.evaluate()
+        self.summary()
+
+    def train_one_epoch(self, sess, saver, init, writer, epoch, step):
+        start_time = time.time()
+        sess.run(init)
+        self.training = True
+        total_loss = 0
+        n_batches = ceil(self.size/self.batch_size)
+        try:
+            while True:
+                t, _, l, summaries = sess.run([self.trans, self.opt, self.loss, self.summary_op])
+                writer.add_summary(summaries, global_step=step)
+                #print("#debug translation shape: ", t.shape)
+                #print("#debug translation: ", t[0])
+                if (step + 1) % self.skip_step == 0:
+                    print('Loss at step {0}: {1}'.format(step, l))
+                step += 1
+                total_loss += l
+        except tf.errors.OutOfRangeError:
+            pass
+
+
+        saver.save(sess, 'checkpoints/translate/translate', step)
+        print('Average loss at epoch {0}:{1}'.format(epoch, total_loss/n_batches))
+        print('Took: {0} seconds'.format(time.time() - start_time))
+        #self.eval_once(sess)
+        #print('Top1 accuracy at epoch {0}:{1}'.format(epoch, top1))
+        #print('Top5 accuracy at epoch {0}:{1}'.format(epoch, top5))
+        return step
+
+    def train(self, n_epochs):
+        utils.safe_mkdir('checkpoints')
+        utils.safe_mkdir('checkpoints/translate')
+        writer = tf.summary.FileWriter('./graphs/translate', tf.get_default_graph())
+
+        with tf.Session() as sess:
+            sess.run(tf.global_variables_initializer())
+            saver = tf.train.Saver()
+            ckpt = tf.train.get_checkpoint_state(os.path.dirname('checkpoints/translate/checkpoint'))
+            if ckpt and ckpt.model_checkpoint_path:
+                saver.restore(sess, ckpt.model_checkpoint_path)
+
+            step = self.gstep.eval()
+
+            #self.eval_once(sess)
+            for epoch in range(n_epochs):
+                step = self.train_one_epoch(sess, saver, self.train_init, writer, epoch, step)
+            self.eval_once(sess)
+
+        #self.eval_once(sess)
+        writer.close()
+
+if __name__ == '__main__':
+    model = TranslateLinearTransform()
+    model.build()
+    #model.train(n_epochs=200)
+    model.train(n_epochs=100)
