@@ -4,8 +4,13 @@ import tensorflow as tf
 import os
 
 def load_vectors(filename):
+    """
+    Creates vectors for lang in a dict
+    of form {word:embedding}
+    """
+
     filein = io.open(filename, 'r', encoding='utf-8', newline='\n', errors='ignore')
-    #num, dim = map(int, filein.readline().split())
+
     data = {}
     for line in filein:
         tokens = line.rstrip().split(' ')
@@ -13,6 +18,13 @@ def load_vectors(filename):
     return data
 
 def load_data(filename, en, es):
+    """
+    Creates the dataset
+    of form (input embedding, output embedding)
+
+    en, es: locations of premade embeddings
+    """
+
     filein = io.open(filename, 'r', encoding='utf-8', newline='\n', errors='ignore')
     # get input and output strings
     load_input = []
@@ -21,7 +33,6 @@ def load_data(filename, en, es):
         tokens = line.rstrip().split(',')
         load_input.append(tokens[0])
         load_output.append(tokens[1])
-
 
     # get input and output vectors
     input_vec = []
@@ -34,6 +45,13 @@ def load_data(filename, en, es):
     return (np.asarray(input_vec, dtype=np.float32), np.asarray(output_vec, dtype=np.float32))
 
 def get_data(filename, batch_size, en, es):
+    """
+    Creates a tensorflow dataset
+    from tuples
+
+    en, es: locations of premade embeddings
+    """
+
     dataset = load_data(filename, en, es)
 
     tf_dataset = tf.data.Dataset.from_tensor_slices(dataset)
