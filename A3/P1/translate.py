@@ -89,12 +89,39 @@ class TranslateLinearTransform(object):
         # dims (100, 5) ie (tc, k)
         self.top5_values, self.top5_indices = tf.nn.top_k(tf.transpose(cosine_similarity), k=5)
 
+        output_trans = tf.transpose(self.raw_output)
 
         top1_gr = tf.gather_nd(self.en_vec, indices=self.top1_indices, name='top1_indexed')
-        top1_eq = tf.reduce_all(tf.equal(top1_gr, tf.transpose(self.raw_output)), axis=1)
+#        top1_eq = tf.reduce_all(tf.equal(top1_gr, tf.transpose(self.raw_output)), axis=1)
+        top1_eq = tf.reduce_all(tf.equal(top1_gr, output_trans), axis=1)
         top1_batch = tf.reduce_sum(tf.where(top1_eq, tf.fill(tf.shape(top1_eq), 1), tf.fill(tf.shape(top1_eq), 0)))
         self.top1_upd = self.top1.assign_add(top1_batch)
 
+        top5_indices1 = tf.gather(self.top5_indices, 0, axis=1)
+        top5_indices2 = tf.gather(self.top5_indices, 1, axis=1)
+        top5_indices3 = tf.gather(self.top5_indices, 2, axis=1)
+        top5_indices4 = tf.gather(self.top5_indices, 3, axis=1)
+        top5_indices5 = tf.gather(self.top5_indices, 4, axis=1)
+
+        top5_values1 = tf.gather(self.en_vec, top5_indices1)
+        top5_values2 = tf.gather(self.en_vec, top5_indices2)
+        top5_values3 = tf.gather(self.en_vec, top5_indices3)
+        top5_values4 = tf.gather(self.en_vec, top5_indices4)
+        top5_values5 = tf.gather(self.en_vec, top5_indices5)
+
+        top5_eq1 = tf.reduce_all(tf.equal(top5_values1, output_trans), axis=1)
+        top5_eq2 = tf.reduce_all(tf.equal(top5_values2, output_trans), axis=1)
+        top5_eq3 = tf.reduce_all(tf.equal(top5_values3, output_trans), axis=1)
+        top5_eq4 = tf.reduce_all(tf.equal(top5_values4, output_trans), axis=1)
+        top5_eq5 = tf.reduce_all(tf.equal(top5_values5, output_trans), axis=1)
+
+        top5_eq_1_2 = tf.logical_or(top5_eq1, top5_eq2)
+        top5_eq_3_4 = tf.logical_or(top5_eq3, top5_eq4)
+        top5_eq_12_34 = tf.logical_or(top5_eq_1_2, top5_eq_3_4)
+        top5_eq = tf.logical_or(top5_eq_12_34, top5_eq5)
+
+        top5_batch = tf.reduce_sum(tf.where(top5_eq, tf.fill(tf.shape(top5_eq), 1), tf.fill(tf.shape(top5_eq), 0)))
+        self.top5_upd = self.top5.assign_add(top5_batch)
 
         #self.test2 = tf.multiply(trans_normalized[0], vector_normalized)
         # note that trans_normalized[0] is used as trans normalized id of form [[one vector]]
@@ -177,12 +204,14 @@ class TranslateLinearTransform(object):
                 #acc = 0
                 #tc = 0
                 #top1, tcs, top5_values, top5_indices = sess.run([self.top1_upd, self.test_cosine_similarity, self.top5_values, self.top5_indices], feed_dict={self.raw_trans:raw_trans, self.raw_output:np.transpose(raw_output)})
-                top1, top5_indices = sess.run([self.top1_upd, self.top5_indices], feed_dict={self.raw_trans:raw_trans, self.raw_output:np.transpose(raw_output)})
+                top1, top5 = sess.run([self.top1_upd, self.top5_upd], feed_dict={self.raw_trans:raw_trans, self.raw_output:np.transpose(raw_output)})
                 #top1 = sess.run([self.top1_upd], feed_dict={self.raw_trans:raw_trans})
                 #acc += top1
 
                 ct+=1
                 print("#debug top1: ", top1)
+                print("#debug top5: ", top5)
+                #print("#debug top5: ", top5_indices)
                 #print("#debug top5: ", top5)
                 #print(tcs.shape)
                 #print("#debug top5 indices: ", top5_indices)
@@ -211,8 +240,8 @@ class TranslateLinearTransform(object):
         #print("#debug top1: ", acc)
         #print(tc)
 
-        print('Accuracy ', self.top1.eval())
-        print('Accuracy ', self.top5.eval())
+        #print('Accuracy ', self.top1.eval())
+        #print('Accuracy ', self.top5.eval())
         print("done")
 
     def build(self):
@@ -279,4 +308,4 @@ if __name__ == '__main__':
     model.build()
     print('#debug: model built!')
     #model.train(n_epochs=200)
-    model.train(n_epochs=200)
+    model.train(n_epochs=1)
