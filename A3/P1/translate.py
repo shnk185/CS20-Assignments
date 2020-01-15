@@ -17,6 +17,7 @@ class TranslateLinearTransform(object):
         self.es = utils.load_vectors('es.vec')
         self.batch_size = 16    # batch size for training
         self.batch_size_test = 100
+        self.batch_size_partb = 9
         self.skip_step = 500    # to print loss at regular intervals
         self.size = 2124    # training dataset size
         self.size_test = 235
@@ -29,6 +30,7 @@ class TranslateLinearTransform(object):
         with tf.name_scope('data'):
             train_data = utils.get_data('word_transform/train.vocab', self.batch_size, self.en, self.es)
             test_data = utils.get_data('word_transform/eval.vocab', self.batch_size_test, self.en, self.es)
+            partb_data = utils.get_data('word_transform/partb.vocab', self.batch_size_partb, self.en, self.es)
 
             iterator = tf.data.Iterator.from_structure(train_data.output_types,
                                                     train_data.output_shapes)
@@ -36,6 +38,7 @@ class TranslateLinearTransform(object):
 
             self.train_init = iterator.make_initializer(train_data)
             self.test_init = iterator.make_initializer(test_data)
+            self.partb_init = iterator.make_initializer(partb_data)
 
     def inference(self):
         """ Define the inference part of graph """
@@ -82,7 +85,6 @@ class TranslateLinearTransform(object):
             vector_normalized = tf.nn.l2_normalize(self.en_vec, axis=1)
             # cosine similarity is of dims (vocab, batch_size_test or ?)
             cosine_similarity = tf.matmul(vector_normalized, trans_normalized)
-            self.test_cosine_similarity = cosine_similarity
 
             # dims (100, 1) ie (batch_size_test, k)
             # need transpose as tf.nn.top_k finds top_k in a row
@@ -138,7 +140,6 @@ class TranslateLinearTransform(object):
             self.top1_reset = tf.assign(self.top1, tf.constant(0))
             self.top5_reset = tf.assign(self.top5, tf.constant(0))
 
-
     def eval_once(self, sess):
         """ Runs the evaluation and updates top1_total and top5_total """
         # reset top1_total and top5_total and initialize iterator for test
@@ -160,6 +161,82 @@ class TranslateLinearTransform(object):
         self.top1_total = (top1 / self.size_test) * 100
         self.top5_total = (top5 / self.size_test) * 100
 
+    def partb_inference(self):
+        self.partb_raw_trans = tf.placeholder(dtype=tf.float32, shape=(300, None))
+
+        trans_normalized = tf.nn.l2_normalize(self.partb_raw_trans, axis=0)
+        vector_normalized = tf.nn.l2_normalize(self.en_vec, axis=1)
+        cosine_similarity = tf.matmul(vector_normalized, trans_normalized)
+
+        _, top1_indices = tf.nn.top_k(tf.transpose(cosine_similarity), k=1)
+        _, top5_indices = tf.nn.top_k(tf.transpose(cosine_similarity), k=5)
+
+        top1_gr = tf.gather_nd(self.en_vec, indices=top1_indices, name='top1_inidices')
+
+        # get 5 index vectors of dims (100,1) from (100, 5) by separating cols
+        top5_indices1 = tf.gather(top5_indices, 0, axis=1)
+        top5_indices2 = tf.gather(top5_indices, 1, axis=1)
+        top5_indices3 = tf.gather(top5_indices, 2, axis=1)
+        top5_indices4 = tf.gather(top5_indices, 3, axis=1)
+        top5_indices5 = tf.gather(top5_indices, 4, axis=1)
+
+        # gather vectors corresponding to each for comparison with output
+        top5_values1 = tf.gather(self.en_vec, top5_indices1)
+        top5_values2 = tf.gather(self.en_vec, top5_indices2)
+        top5_values3 = tf.gather(self.en_vec, top5_indices3)
+        top5_values4 = tf.gather(self.en_vec, top5_indices4)
+        top5_values5 = tf.gather(self.en_vec, top5_indices5)
+
+        self.partb_top1 = top1_gr
+        self.partb_top51 = top5_values1
+        self.partb_top52 = top5_values2
+        self.partb_top53 = top5_values3
+        self.partb_top54 = top5_values4
+        self.partb_top55 =  top5_values5
+
+    def partb_eval(self, sess):
+        sess.run(self.partb_init)
+        raw_trans = sess.run([self.trans])
+
+        partb_top1, partb_top51, partb_top52, partb_top53, partb_top54, partb_top55 = sess.run([self.partb_top1, self.partb_top51, self.partb_top52, self.partb_top53, self.partb_top54, self.partb_top55], feed_dict={self.partb_raw_trans:raw_trans[0]})
+        top1_words = []
+        top51_words =[]
+        top52_words =[]
+        top53_words =[]
+        top54_words =[]
+        top55_words =[]
+
+        start_time = time.time()
+        for i in partb_top1:
+            #print("#debug i: ", np.asarray(i))
+            #print("#debug ans: ", np.asarray(self.en['worton']))
+            #print("#debug i==ans: ", ((np.asarray(i)==np.asarray(self.en['worton'])).all()))
+            i_np = np.asarray(i)
+            #print("type i_np: ", type(i_np))
+            #print("type i_np ele: ", type(i_np[0]))  32 bit !!
+            #val_np = np.asarray(self.en['worton'])
+            #print("type val_np: ", type(val_np))
+            #print("type val_np ele: ", type(val_np[0])) 64 bit!!
+
+            #print(i_np.shape)
+            #print(val_np.shape)
+
+            for key, val in self.en.items():
+                #print("#debug val: ", np.asarray(val))
+                #print(i==np.asarray(val))
+                if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
+                    top1_words.append(key)
+
+        print(top1_words)
+        print("#debug took time: ", time.time() - start_time)
+        #print(partb_top1[0])
+        #print(partb_top51[0])
+        #print(partb_top52[0])
+        #print(partb_top53[0])
+        #print(partb_top54[0])
+        #print(partb_top55[0])
+
+
     def build(self):
         """ Build the model """
         self.get_data()
@@ -168,6 +245,8 @@ class TranslateLinearTransform(object):
         self.optimize()
         self.evaluate()
         self.summary()
+
+        self.partb_inference()
 
     def train_one_epoch(self, sess, saver, init, writer, epoch, step):
         start_time = time.time()
@@ -230,10 +309,12 @@ class TranslateLinearTransform(object):
             print("Final Accuracy top1 (Mean of 10 evaluations): ", final_top1)
             print("Final Accuracy top5 (Mean of 10 evaluations): ", final_top5)
 
+            self.partb_eval(sess)
+
         writer.close()
 
 if __name__ == '__main__':
     model = TranslateLinearTransform()
     model.build()
     print('#debug: model built!')
-    model.train(n_epochs=160)
+    model.train(n_epochs=1)
