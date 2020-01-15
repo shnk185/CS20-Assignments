@@ -162,15 +162,20 @@ class TranslateLinearTransform(object):
         self.top5_total = (top5 / self.size_test) * 100
 
     def partb_inference(self):
+        """ Defines operations needed to get top1 and top5 translations for each word """
+        # Placeholder to feed in the raw translated vector for each input
         self.partb_raw_trans = tf.placeholder(dtype=tf.float32, shape=(300, None))
 
+        # find cosine similarity between vocab and raw translation
         trans_normalized = tf.nn.l2_normalize(self.partb_raw_trans, axis=0)
         vector_normalized = tf.nn.l2_normalize(self.en_vec, axis=1)
         cosine_similarity = tf.matmul(vector_normalized, trans_normalized)
 
+        # get the indices for top1 and top5 translations respectively
         _, top1_indices = tf.nn.top_k(tf.transpose(cosine_similarity), k=1)
         _, top5_indices = tf.nn.top_k(tf.transpose(cosine_similarity), k=5)
 
+        # get vectors for top1
         top1_gr = tf.gather_nd(self.en_vec, indices=top1_indices, name='top1_inidices')
 
         # get 5 index vectors of dims (100,1) from (100, 5) by separating cols
@@ -187,6 +192,7 @@ class TranslateLinearTransform(object):
         top5_values4 = tf.gather(self.en_vec, top5_indices4)
         top5_values5 = tf.gather(self.en_vec, top5_indices5)
 
+        # values to be retrieved by driver function
         self.partb_top1 = top1_gr
         self.partb_top51 = top5_values1
         self.partb_top52 = top5_values2
@@ -195,10 +201,18 @@ class TranslateLinearTransform(object):
         self.partb_top55 =  top5_values5
 
     def partb_eval(self, sess):
+        """
+        Get top1 and top5 vectors from partb_inference
+        convert to words and write to file (translation.txt)
+        """
+
         sess.run(self.partb_init)
         raw_trans = sess.run([self.trans])
 
+        # get the top1 and top5 vectors
         partb_top1, partb_top51, partb_top52, partb_top53, partb_top54, partb_top55 = sess.run([self.partb_top1, self.partb_top51, self.partb_top52, self.partb_top53, self.partb_top54, self.partb_top55], feed_dict={self.partb_raw_trans:raw_trans[0]})
+
+        # lists to hold the words
         top1_words = []
         top51_words =[]
         top52_words =[]
@@ -206,6 +220,7 @@ class TranslateLinearTransform(object):
         top54_words =[]
         top55_words =[]
 
+        # for each word vector get it's corresponding word from en vec
         start_time = time.time()
         for i in partb_top1:
             for key, val in self.en.items():
@@ -263,7 +278,8 @@ class TranslateLinearTransform(object):
         print(top55_words)
         print("#debug took time: ", time.time() - start_time)
 
-        utils.write_translation('translation.txt', top1_words, top51_words, top52_words, top53_words, top54_words, top55_words)
+        # write the results to file
+        utils.write_translation('translation.txt', self.batch_size_partb, top1_words, top51_words, top52_words, top53_words, top54_words, top55_words)
 
     def build(self):
         """ Build the model """
@@ -334,8 +350,8 @@ class TranslateLinearTransform(object):
                 final_top1 += self.top1_total
                 final_top5 += self.top5_total
 
-            print("Final Accuracy top1 (Mean of 10 evaluations): ", final_top1)
-            print("Final Accuracy top5 (Mean of 10 evaluations): ", final_top5)
+            print("Final Accuracy top1 (Mean of 10 evaluations): ", final_top1/10)
+            print("Final Accuracy top5 (Mean of 10 evaluations): ", final_top5/10)
 
             self.partb_eval(sess)
 
@@ -345,4 +361,4 @@ if __name__ == '__main__':
     model = TranslateLinearTransform()
     model.build()
     print('#debug: model built!')
-    model.train(n_epochs=1)
+    model.train(n_epochs=170)
