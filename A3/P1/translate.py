@@ -208,34 +208,62 @@ class TranslateLinearTransform(object):
 
         start_time = time.time()
         for i in partb_top1:
-            #print("#debug i: ", np.asarray(i))
-            #print("#debug ans: ", np.asarray(self.en['worton']))
-            #print("#debug i==ans: ", ((np.asarray(i)==np.asarray(self.en['worton'])).all()))
-            i_np = np.asarray(i)
-            #print("type i_np: ", type(i_np))
-            #print("type i_np ele: ", type(i_np[0]))  32 bit !!
-            #val_np = np.asarray(self.en['worton'])
-            #print("type val_np: ", type(val_np))
-            #print("type val_np ele: ", type(val_np[0])) 64 bit!!
-
-            #print(i_np.shape)
-            #print(val_np.shape)
-
             for key, val in self.en.items():
-                #print("#debug val: ", np.asarray(val))
-                #print(i==np.asarray(val))
+                # data in i is 32 bit, so need 32 bit vals for comparisons
+                # note: converting i to 64 bit won't work, as cannot increase
+                # precision of a lower precision number
                 if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
                     top1_words.append(key)
 
         print(top1_words)
         print("#debug took time: ", time.time() - start_time)
-        #print(partb_top1[0])
-        #print(partb_top51[0])
-        #print(partb_top52[0])
-        #print(partb_top53[0])
-        #print(partb_top54[0])
-        #print(partb_top55[0])
 
+        start_time = time.time()
+        for i in partb_top51:
+            for key, val in self.en.items():
+                if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
+                    top51_words.append(key)
+
+        print(top51_words)
+        print("#debug took time: ", time.time() - start_time)
+
+        start_time = time.time()
+        for i in partb_top52:
+            for key, val in self.en.items():
+                if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
+                    top52_words.append(key)
+
+        print(top52_words)
+        print("#debug took time: ", time.time() - start_time)
+
+        start_time = time.time()
+        for i in partb_top53:
+            for key, val in self.en.items():
+                if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
+                    top53_words.append(key)
+
+        print(top53_words)
+        print("#debug took time: ", time.time() - start_time)
+
+        start_time = time.time()
+        for i in partb_top54:
+            for key, val in self.en.items():
+                if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
+                    top54_words.append(key)
+
+        print(top54_words)
+        print("#debug took time: ", time.time() - start_time)
+
+        start_time = time.time()
+        for i in partb_top55:
+            for key, val in self.en.items():
+                if (np.asarray(i)==np.asarray(val, dtype=np.float32)).all():
+                    top55_words.append(key)
+
+        print(top55_words)
+        print("#debug took time: ", time.time() - start_time)
+
+        utils.write_translation('translation.txt', top1_words, top51_words, top52_words, top53_words, top54_words, top55_words)
 
     def build(self):
         """ Build the model """
