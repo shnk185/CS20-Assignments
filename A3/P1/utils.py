@@ -60,6 +60,28 @@ def get_data(filename, batch_size, en, es):
 
     return tf_dataset
 
+def write_translation(filename, batch_size, top1_words, top51_words, top52_words, top53_words, top54_words, top55_words):
+    """
+    Writes the translated words in form
+    word1_trans (top1)
+    word1_trans1 .. word1_trans5 (top5)
+    .. for all words
+    """
+    with open(filename, 'w') as f:
+        for i in range(batch_size):
+            f.write(top1_words[i])
+            f.write('\n')
+            f.write(top51_words[i])
+            f.write(' ')
+            f.write(top52_words[i])
+            f.write(' ')
+            f.write(top53_words[i])
+            f.write(' ')
+            f.write(top54_words[i])
+            f.write(' ')
+            f.write(top55_words[i])
+            f.write('\n')
+
 def safe_mkdir(path):
     try:
         os.mkdir(path)
